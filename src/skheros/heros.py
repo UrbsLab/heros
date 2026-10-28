@@ -22,11 +22,13 @@ class HEROS(BaseEstimator, TransformerMixin):
     def __init__(self,outcome_type='class',iterations=100000,pop_size=1000,cross_prob=0.8,mut_prob=0.04,nu=1,beta=0.2,theta_sel=0.5,fitness_function='pareto',
                  subsumption='both',rsl=0,feat_track=None,model_iterations=500,model_pop_size=100, model_pop_init = 'target_acc', new_gen=1.0,merge_prob=0.1,
                  rule_pop_init=None,compaction='sub',track_performance=0,model_tracking=False,stored_rule_iterations=None,stored_model_iterations=None,random_state=None,
-                 verbose=False,alternate=5,alternate_mode='equal',feedback=False):
+                 verbose=False,alternate=5,alternate_mode='equal',feedback=False,
+                 memoize=False):
         """
         A Scikit-Learn compatible implementation of the 'Heuristic Evolutionary Rule Optimization System' (HEROS) Algorithm.
         ..
             General Parameters
+        :param memoize: Reuse rule evaluation statistics within this fit (default False).
         :param outcome_type: Defines the outcome type (Must be 'class' for classification, or 'quant' for quantiative outcome)
         :param iterations: The number of rule training cycles to run. (Must be nonnegative integer)
         :param pop_size: Maximum 'micro' rule population size, i.e. sum of rule numerosities. (Must be nonnegative integer)
@@ -197,6 +199,9 @@ class HEROS(BaseEstimator, TransformerMixin):
         self.phase_one_ratio = 0
         self.phase_two_convergence = 5
         self.phase_two_limit = 100
+        if not self.check_is_bool(memoize):
+            raise Exception("'memoize' param must be True or False")
+        self.memoize = memoize
 
     @staticmethod
     def check_is_int(num):
@@ -379,6 +384,11 @@ class HEROS(BaseEstimator, TransformerMixin):
         if self.rule_pop_init == 'dt' or self.rule_pop_init == 'dt_bstrap':
             self.rule_population.archive_rule_pop(0)
 
+        # Build memoization live_index from initial population (covers tree_init / load paths
+        # that bypass add_rule_to_pop and therefore don't auto-maintain the index)
+        if self.memoize:
+            self.rule_population.rebuild_live_index()
+
         # Memory Cleanup
         X = None
         y = None
@@ -485,6 +495,8 @@ class HEROS(BaseEstimator, TransformerMixin):
                 if self.compaction == 'sub' and self.sufficient_rule_pop_remain:
                     self.sufficient_rule_pop_remain = compact.subsumption_compation(self)
                 compact.clear_pop_copy()
+                if self.memoize:
+                    self.rule_population.rebuild_live_index()
                 self.timer.compaction_time_stop()
                 
 
@@ -513,6 +525,13 @@ class HEROS(BaseEstimator, TransformerMixin):
             print("Number of Unique Rules Identified: "+str(len(self.rule_population.explored_rules)))
             print("Number of Iterations Used:" + str(i))
             #print(self.rule_population.explored_rules)
+            if self.memoize:
+                rp = self.rule_population
+                total = rp.cache_hit_count + rp.cache_miss_count
+                hit_rate = rp.cache_hit_count / total if total > 0 else 0.0
+                print(f"[Memo] eval_cache: {rp.cache_hit_count} hits / {total} lookups ({hit_rate:.1%} hit rate) | "
+                      f"live_index: {rp.live_dedup_hit_count} dedup hits | "
+                      f"unique evaluations cached: {len(rp.eval_cache)}")
         self.phase_one_ratio = float(i/self.iterations)
 
 

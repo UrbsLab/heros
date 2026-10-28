@@ -33,6 +33,13 @@ class RULE_POP:
         #Experimental
         self.explored_rules = {}
         self.archive_discovered_rules = False #True value is experimental
+        # Memoization caches (activated when heros.memoize=True; no-ops when False)
+        self.eval_cache = {}          # standardized_eval_key -> evaluation summary dictionary (skip O(N) re-eval)
+        self.live_index = {}          # standardized_dedup_key -> list of live RULE objects, in population order
+        self.cache_hit_count = 0      # eval_cache hits (O(N) eval skipped)
+        self.cache_miss_count = 0     # eval_cache misses (full eval ran, inserted into cache)
+        self.live_dedup_hit_count = 0 # live_index hits (numerosity bumped, no add to pop)
+        self.memoization_fallback = False #unsupported values use full evaluation and duplicate scans
 
 
     def add_new_explored_rules(self,rule, heros):
@@ -62,6 +69,42 @@ class RULE_POP:
                     return False
             return True
         return False
+
+
+    def _put_eval_cache(self, rule, heros, eval_key=None):
+        """Snapshot fixed-data statistics; fitness and rule lifecycle state are not cached."""
+        key = rule.standardized_eval_key() if eval_key is None else eval_key
+        if not isinstance(key,bytes):
+            self.memoization_fallback = True
+        if self.memoization_fallback:
+            return
+        if heros.outcome_type == 'class':
+            rule_summary = {'instance_outcome_count': copy.deepcopy(rule.instance_outcome_count)}
+        else:
+            rule_summary = {
+                'instance_outcome_count': None,
+                'match_cover': rule.match_cover,
+                'correct_cover': rule.correct_cover,
+                'prediction': rule.prediction,
+                'mean_absolute_error': rule.mean_absolute_error,
+                'outcome_range_prob': rule.outcome_range_prob,
+            }
+        self.eval_cache[key] = rule_summary
+
+
+    def rebuild_live_index(self):
+        """Rebuild live_index from current pop_set. Call once after tree/load init."""
+        self.live_index = {}
+        for rule in self.pop_set:
+            key = rule.standardized_dedup_key()
+            if isinstance(key,bytes):
+                self.live_index.setdefault(key,[]).append(rule)
+            else:
+                self.memoization_fallback = True
+
+
+
+
     
 
     def archive_rule_pop(self,iteration):
@@ -107,7 +150,9 @@ class RULE_POP:
             #self.debug_confirm_offspring_match(new_rule, instance,heros,'covering',None)
             if len(new_rule.condition_indexes) > 0: #prevents completely general rules from being added to the population
                 #Check for duplicate rule in {P} - important since covering runs if {C} is empty, which can generate an existing rule in the match set
-                if self.archive_discovered_rules:
+                if heros.memoize:
+                    self.evaluate_covered_rule(new_rule,outcome_state,heros,random)
+                elif self.archive_discovered_rules:
                     rule_summary = self.rule_exists(new_rule,heros)
                     if rule_summary == None:
                         self.evaluate_covered_rule(new_rule,outcome_state,heros,random)
@@ -263,24 +308,72 @@ class RULE_POP:
         front_updated = False
         final_offspring_list = []
         for offspring in offspring_list:
-            if self.archive_discovered_rules:
-                rule_summary = self.rule_exists(offspring,heros)
-                if rule_summary == None:
+            if not heros.memoize:
+                if self.archive_discovered_rules:
+                    rule_summary = self.rule_exists(offspring,heros)
+                    if rule_summary == None:
+                        heros.timer.rule_eval_time_start() #rule evaluation time tracking
+                        front_changed = self.evaluate_offspring_rule(offspring,outcome_state,heros,random)
+                        if front_changed:
+                            front_updated = True
+                        heros.timer.rule_eval_time_stop() #rule evaluation time tracking
+                    else:
+                        offspring.reestablish_rule(rule_summary,heros)
+                else:
                     heros.timer.rule_eval_time_start() #rule evaluation time tracking
                     front_changed = self.evaluate_offspring_rule(offspring,outcome_state,heros,random)
                     if front_changed:
                         front_updated = True
                     heros.timer.rule_eval_time_stop() #rule evaluation time tracking
-                else:
-                    offspring.reestablish_rule(rule_summary,heros)
-            else:
-                heros.timer.rule_eval_time_start() #rule evaluation time tracking
-                front_changed = self.evaluate_offspring_rule(offspring,outcome_state,heros,random)
-                if front_changed:
-                    front_updated = True
-                heros.timer.rule_eval_time_stop() #rule evaluation time tracking
 
-            if self.no_identical_rule_exists(offspring,heros,'pop_set'):
+                if self.no_identical_rule_exists(offspring,heros,'pop_set'):
+                    final_offspring_list.append(offspring)
+                continue
+
+            eval_key = dedup_key = parts = None
+            if heros.memoize:
+                parts = offspring._memoization_condition_key()
+                if isinstance(offspring.action,list):
+                    eval_key = dedup_key = offspring.standardized_dedup_key(parts)
+                    if not isinstance(dedup_key,bytes):
+                        self.memoization_fallback = True
+                    if not self.memoization_fallback and dedup_key in self.live_index:
+                        self.live_index[dedup_key][0].update_numerosity(1)
+                        self.micro_pop_count += 1
+                        self.live_dedup_hit_count += 1
+                        continue
+                else:
+                    eval_key = parts
+                if not isinstance(parts,bytes):
+                    self.memoization_fallback = True
+            if self.memoization_fallback:
+                if self.evaluate_offspring_rule(offspring,outcome_state,heros,random,eval_key):
+                    front_updated = True
+                if self.no_identical_rule_exists(offspring,heros,'pop_set'):
+                    final_offspring_list.append(offspring)
+                else:
+                    self.live_dedup_hit_count += 1
+                continue
+            if self.evaluate_offspring_rule(offspring,outcome_state,heros,random,eval_key):
+                front_updated = True
+            if heros.memoize:
+                # Class action is determined by evaluation, so deduplicate afterwards.
+                if not isinstance(offspring.action,list):
+                    dedup_key = offspring.standardized_dedup_key(parts)
+                if not isinstance(dedup_key,bytes):
+                    self.memoization_fallback = True
+                if self.memoization_fallback:
+                    if self.no_identical_rule_exists(offspring,heros,'pop_set'):
+                        final_offspring_list.append(offspring)
+                    else:
+                        self.live_dedup_hit_count += 1
+                elif dedup_key in self.live_index:
+                    self.live_index[dedup_key][0].update_numerosity(1)
+                    self.micro_pop_count += 1
+                    self.live_dedup_hit_count += 1
+                else:
+                    final_offspring_list.append(offspring)
+            elif self.no_identical_rule_exists(offspring,heros,'pop_set'):
                 final_offspring_list.append(offspring)
 
         # Update all rule fitness values if one or both offspring rules updated the pareto front
@@ -361,6 +454,12 @@ class RULE_POP:
 
 
     def evaluate_covered_rule(self,new_rule,outcome_state,heros,random):
+        if heros.memoize:
+            heros.timer.covering_time_stop() #covering time tracking
+            if self.evaluate_offspring_rule(new_rule,outcome_state,heros,random):
+                self.global_fitness_update(heros)
+            heros.timer.covering_time_start() #covering time tracking
+            return
         heros.timer.covering_time_stop() #covering time tracking
         heros.timer.rule_eval_time_start() #rule evaluation time tracking
         if heros.outcome_type == 'class':
@@ -375,8 +474,20 @@ class RULE_POP:
         heros.timer.covering_time_start() #covering time tracking
 
 
-    def evaluate_offspring_rule(self,new_rule,outcome_state,heros,random):
+    def evaluate_offspring_rule(self,new_rule,outcome_state,heros,random,eval_key=None):
+        """Evaluate or restore one candidate through the same metric/fitness calculation."""
         heros.timer.rule_eval_time_start() #rule evaluation time tracking
+        if heros.memoize:
+            if eval_key is None:
+                eval_key = new_rule.standardized_eval_key()
+            if not isinstance(eval_key,bytes):
+                self.memoization_fallback = True
+            if not self.memoization_fallback and eval_key in self.eval_cache:
+                record = self.eval_cache[eval_key]
+                self.cache_hit_count += 1
+                front_updated = new_rule.restore_memoized_evaluation(record,heros,random,outcome_state)
+                heros.timer.rule_eval_time_stop() #rule evaluation time tracking
+                return front_updated
         front_updated = False
         if heros.outcome_type == 'class':
             front_updated = new_rule.complete_rule_evaluation_class(heros,random,outcome_state) #only called if brand new rule being added to population
@@ -384,6 +495,9 @@ class RULE_POP:
             front_updated = new_rule.complete_rule_evaluation_quant(heros) #only called if brand new rule being added to population
         else:
             print("Error: Outcome type not found.")
+        if heros.memoize and not self.memoization_fallback:
+            self.cache_miss_count += 1
+            self._put_eval_cache(new_rule,heros,eval_key)
         heros.timer.rule_eval_time_stop() #rule evaluation time tracking
         return front_updated
 
@@ -428,8 +542,14 @@ class RULE_POP:
         self.pop_set.append(new_rule)
         self.ID_counter += 1 #every time a new rule gets added to the pop (that isn't in the current pop) it is assigned a new unique ID
         self.micro_pop_count += 1
-        if self.archive_discovered_rules:
+        if self.archive_discovered_rules and not heros.memoize:
             self.add_new_explored_rules(new_rule,heros)
+        if heros.memoize:
+            key = new_rule.standardized_dedup_key()
+            if isinstance(key,bytes):
+                self.live_index.setdefault(key,[]).append(new_rule)
+            else:
+                self.memoization_fallback = True
 
 
     def make_correct_set(self,outcome_state,heros):
@@ -500,8 +620,18 @@ class RULE_POP:
 
     def remove_macro_rule(self,rule_index):
         """ Removes the given (macro-) rule from the population. """
-        self.pop_set.pop(rule_index)
-    
+        rule = self.pop_set.pop(rule_index)
+        if self.live_index:
+            key = rule.standardized_dedup_key()
+            bucket = self.live_index.get(key,[])
+            # Use identity: RULE equality is ID-based, while membership tracks objects.
+            for position, living_rule in enumerate(bucket):
+                if living_rule is rule:
+                    bucket.pop(position)
+                    break
+            if not bucket:
+                self.live_index.pop(key,None)
+
 
     def clear_sets(self):
         """ Clears out references in the match and correct sets for the next learning iteration. """

@@ -1,6 +1,7 @@
 import copy
 import struct
 import math
+from numbers import Integral, Real
 
 class RULE:
     def __init__(self,heros):
@@ -610,7 +611,6 @@ class RULE:
     def complete_rule_evaluation_class(self,heros,random,target_instance_outcome):
         """ Evaluates rule performance across the entire training dataset and update rule parameters accordingly. """
         # See if rule matches and if it's correct for each instance in the training data (updating match and correct counts)
-        front_updated = False #only actively used by pareto front rule-fitness
         train_data = heros.env.train_data
         self.instance_outcome_count = {}
         for each in heros.env.classes:
@@ -621,6 +621,11 @@ class RULE:
             if self.match(instance_state,heros):
                 self.match_cover += 1
                 self.instance_outcome_count[outcome_state] += 1 #update rule's outcome counts for training set
+        return self._finish_class_evaluation(heros,random,target_instance_outcome)
+
+    def _finish_class_evaluation(self,heros,random,target_instance_outcome):
+        """Apply class selection, metrics, and Pareto updates to a matching histogram."""
+        front_updated = False #only actively used by pareto front rule-fitness
         # Assign class that yields highest rule accuracy - regardless of current target instance class
         self.instance_outcome_prop = copy.deepcopy(self.instance_outcome_count)
         #Convert class counts first into class accuracies then into 'useful' accuracies to take class imbalance into account
@@ -674,7 +679,6 @@ class RULE:
     def complete_rule_evaluation_quant(self,heros):
         """ Evaluates rule performance across the entire training dataset and update rule parameters accordingly. """
         # See if rule matches and if it's correct for each instance in the training data (updating match and correct counts)
-        front_updated = False #only actively used by pareto front rule-fitness
         train_data = heros.env.train_data
         heros.env.num_instances
         #Find matching and correct instances and sum the outcome states within matching rules 
@@ -689,11 +693,6 @@ class RULE:
                 self.prediction += outcome_state #sum of matching instance outcomes becomes the rule's quantitative prediction (like with decision trees)
                 if self.action[0] <= outcome_state <= self.action[1]:
                     self.correct_cover += 1
-        # Calculate rule accuracy ***************************
-        try:
-            self.accuracy = self.correct_cover / float(self.match_cover)
-        except:
-            self.accuracy = 0.0
         # Convert sum of instance outcomes to an average (will serve as rule's )
         self.prediction = self.prediction / float(self.match_cover)
         # Calculate rule's mean absolute error on training data
@@ -703,8 +702,21 @@ class RULE:
             outcome_state = train_data[1][instance_index]
             self.mean_absolute_error += abs(outcome_state - self.prediction)
         self.mean_absolute_error = self.mean_absolute_error / float(self.match_cover)
+        return self._finish_quant_evaluation(heros)
+
+    def _finish_quant_evaluation(self,heros,outcome_range_prob=None):
+        """Apply the same quantitative metrics and fitness to fresh and cached results."""
+        front_updated = False #only actively used by pareto front rule-fitness
+        # Calculate rule accuracy ***************************
+        try:
+            self.accuracy = self.correct_cover / float(self.match_cover)
+        except:
+            self.accuracy = 0.0
         # Calculate useful accuracy (for quanatiative outcomes) *************************
-        self.set_outcome_range_probability(heros)   
+        if outcome_range_prob is None:
+            self.set_outcome_range_probability(heros)
+        else:
+            self.outcome_range_prob = outcome_range_prob
         if self.outcome_range_prob == 1: #outcome range captures all training instance outcomes (i.e. useless outcome range)
             self.useful_accuracy = 0.0
             self.useful_coverage = 0.0
@@ -975,6 +987,119 @@ class RULE:
         full_binary_str = bitmask_str + type_str + values_str + action_bits
         return full_binary_str"""
     
+    def _condition_parts(self):
+        """Return the rule conditions in a hashable, order-independent form."""
+        condition_parts = []
+        for feature_index, condition_value in zip(
+                self.condition_indexes, self.condition_values):
+            if isinstance(condition_value, list):
+                standardized_value = (
+                    'q', float(condition_value[0]), float(condition_value[1])
+                )
+            else:
+                standardized_value = ('c', condition_value)
+            condition_parts.append((feature_index, standardized_value))
+        return tuple(sorted(condition_parts))
+
+    @staticmethod
+    def _pack_memoization_value(value):
+        """Pack a numeric category ('ci' or 'cf') or a numerical range ('q')."""
+        if isinstance(value, list):
+            lower_bound = float(value[0])
+            upper_bound = float(value[1])
+            if math.isnan(lower_bound) or math.isnan(upper_bound):
+                raise ValueError("NaN cannot be used in a packed range")
+
+            # Positive and negative zero compare equal, so give them the same bytes.
+            if lower_bound == 0:
+                lower_bound = 0.0
+            if upper_bound == 0:
+                upper_bound = 0.0
+
+            return b'q' + struct.pack('>dd', lower_bound, upper_bound)
+
+        # Equal numeric categories, such as 1, 1.0 and True, need the same key.
+        if isinstance(value, Integral):
+            integer_value = int(value)
+        elif isinstance(value, Real):
+            float_value = float(value)
+            if math.isnan(float_value) or float_value != value:
+                raise ValueError("Value has no supported binary64 representation")
+            if not float_value.is_integer():
+                return b'cf' + struct.pack('>d', float_value)
+            integer_value = int(float_value)
+        else:
+            raise TypeError("Unsupported memoization value")
+
+        # Store integers directly, including those too large for a 64-bit float.
+        byte_count = max(1, (integer_value.bit_length() + 8) // 8)
+        packed_length = struct.pack('>I', byte_count)
+        packed_integer = integer_value.to_bytes(byte_count, 'big', signed=True)
+        return b'ci' + packed_length + packed_integer
+
+    def _memoization_condition_key(self):
+        """Build a packed key from conditions sorted by feature index."""
+        condition_pairs = zip(self.condition_indexes, self.condition_values)
+        sorted_conditions = sorted(condition_pairs)
+
+        # Start with the format version and the number of specified conditions.
+        packed_count = struct.pack('>I', len(sorted_conditions))
+        key_parts = [b'\x01', packed_count]
+        try:
+            for feature_index, condition_value in sorted_conditions:
+                packed_index = struct.pack('>I', feature_index)
+                packed_value = self._pack_memoization_value(condition_value)
+                key_parts.append(packed_index)
+                key_parts.append(packed_value)
+            return b''.join(key_parts)
+        except (TypeError, ValueError, OverflowError, struct.error):
+            # The caller detects tuple keys and switches to full evaluation.
+            return self._condition_parts()
+
+    def standardized_eval_key(self):
+        """Return the cache key for a completed rule evaluation.
+
+        Classification evaluations depend only on conditions. Quantitative evaluations
+        also depend on the action interval because it determines correct coverage.
+        """
+        condition_parts = self._memoization_condition_key()
+        if isinstance(self.action, list):
+            return self.standardized_dedup_key(condition_parts)
+        return condition_parts
+
+    def standardized_dedup_key(self, condition_key=None):
+        """Hashable (condition, action) key for the live-population index.
+        Matches RULE.equals() semantics: same condition and same action.
+        Reuse a condition key when the offspring loop has already built it.
+        """
+        if condition_key is None:
+            condition_key = self._memoization_condition_key()
+        if isinstance(condition_key, bytes):
+            try:
+                return condition_key + self._pack_memoization_value(self.action)
+            except (TypeError, ValueError, OverflowError, struct.error):
+                condition_key = self._condition_parts()
+
+        # Keep the tuple fallback when either part cannot be packed.
+        if isinstance(self.action, list):
+            action_key = ('q', float(self.action[0]), float(self.action[1]))
+        else:
+            action_key = ('c', self.action)
+        return (condition_key, action_key)
+
+    def restore_memoized_evaluation(self, record, heros, random=None, birth_instance_outcome=None):
+        """Restore fixed-data statistics; return whether the current Pareto front changed."""
+        if record['instance_outcome_count'] is not None:
+            self.instance_outcome_count = copy.deepcopy(record['instance_outcome_count'])
+            self.match_cover = sum(self.instance_outcome_count.values())
+            return self._finish_class_evaluation(heros,random,birth_instance_outcome)
+        self.match_cover = record['match_cover']
+        self.correct_cover = record['correct_cover']
+        self.prediction = record['prediction']
+        self.mean_absolute_error = record['mean_absolute_error']
+        return self._finish_quant_evaluation(heros,record['outcome_range_prob'])
+
+
     def encode_rule_binary(self, num_features):
         "Deterministically encodes a rule into a binary string."
         # --- 1. Bitmask: fixed order for feature indexes ---
