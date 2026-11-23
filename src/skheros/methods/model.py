@@ -142,14 +142,19 @@ class MODEL:
         return balanced_acc
 
 
-    def predict(self, instance_state,heros):
+    def predict(self, instance_state,heros,training_matches=None,instance_index=None):
         class_counts = {}
-        for rule in self.rule_set:
-            if rule.match(instance_state,heros):
-                if rule.action in class_counts:
-                    class_counts[rule.action] += 1 
-                else:
-                    class_counts[rule.action] = 1 
+        if training_matches is None:
+            for rule in self.rule_set:
+                if rule.match(instance_state,heros):
+                    if rule.action in class_counts:
+                        class_counts[rule.action] += 1
+                    else:
+                        class_counts[rule.action] = 1
+        else:
+            for rule, mask in zip(self.rule_set, training_matches):
+                if mask[instance_index]:
+                    class_counts[rule.action] = class_counts.get(rule.action, 0) + 1
         if len(class_counts.keys()) > 0: 
             max_count = max(class_counts.values())
             tied_classes = [k for k, v in class_counts.items() if v == max_count]
@@ -165,13 +170,16 @@ class MODEL:
     def evaluate_model_class(self,heros):
         """ Evaluate set performance across the entire training dataset and update set parameters accordingly. """
         train_data = heros.env.train_data
+        training_matches = None
+        if heros.memoize and getattr(heros, 'memoize_training_matches', False):
+            training_matches = heros.rule_population.get_training_matches(self.rule_set, heros, np)
         y_true = [] # true class values
         y_pred = [] # predicted class values
         uncovered_count = 0
         for instance_index in range(heros.env.num_instances):
             instance_state = train_data[0][instance_index]
             y_true.append(train_data[1][instance_index])
-            covered, prediction = self.predict(instance_state,heros)
+            covered, prediction = self.predict(instance_state,heros,training_matches,instance_index)
             if covered:
                 if prediction != None:
                     y_pred.append(prediction)

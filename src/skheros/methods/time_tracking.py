@@ -33,6 +33,7 @@ class TIME_TRACK:
         self.time_start_rule_equality = 0.0
         self.time_start_matching = 0.0
         self.time_start_rule_eval = 0.0
+        self._rule_eval_depth = 0
         self.time_start_feature_track = 0.0
         self.time_start_subsumption = 0.0
         self.time_start_selection = 0.0
@@ -92,11 +93,18 @@ class TIME_TRACK:
 
     # Rule Evaluation ************************************************************
     def rule_eval_time_start(self):
-        self.time_start_rule_eval  = time.time()
+        # Nested evaluation calls share the outer interval.
+        if self._rule_eval_depth == 0:
+            self.time_start_rule_eval  = time.time()
+        self._rule_eval_depth += 1
 
     def rule_eval_time_stop(self):
-        diff = time.time() - self.time_start_rule_eval 
-        self.time_rule_eval += diff
+        if self._rule_eval_depth == 0:
+            raise RuntimeError("Rule evaluation timer stopped without a matching start")
+        self._rule_eval_depth -= 1
+        if self._rule_eval_depth == 0:
+            diff = time.time() - self.time_start_rule_eval
+            self.time_rule_eval += diff
 
     # Feature Tracking ************************************************************
     def feature_track_time_start(self):

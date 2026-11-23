@@ -23,12 +23,14 @@ class HEROS(BaseEstimator, TransformerMixin):
                  subsumption='both',rsl=0,feat_track=None,model_iterations=500,model_pop_size=100, model_pop_init = 'target_acc', new_gen=1.0,merge_prob=0.1,
                  rule_pop_init=None,compaction='sub',track_performance=0,model_tracking=False,stored_rule_iterations=None,stored_model_iterations=None,random_state=None,
                  verbose=False,alternate=5,alternate_mode='equal',feedback=False,
-                 memoize=False):
+                 memoize=False, memoize_cache_size=None, memoize_training_matches=False):
         """
         A Scikit-Learn compatible implementation of the 'Heuristic Evolutionary Rule Optimization System' (HEROS) Algorithm.
         ..
             General Parameters
         :param memoize: Reuse rule evaluation statistics within this fit (default False).
+        :param memoize_cache_size: Maximum retained evaluation summaries, or None for no limit. Zero disables summary retention without disabling the live rule index.
+        :param memoize_training_matches: Reuse rule matches across model evaluations within a Phase II interval (requires memoize=True).
         :param outcome_type: Defines the outcome type (Must be 'class' for classification, or 'quant' for quantiative outcome)
         :param iterations: The number of rule training cycles to run. (Must be nonnegative integer)
         :param pop_size: Maximum 'micro' rule population size, i.e. sum of rule numerosities. (Must be nonnegative integer)
@@ -202,6 +204,14 @@ class HEROS(BaseEstimator, TransformerMixin):
         if not self.check_is_bool(memoize):
             raise Exception("'memoize' param must be True or False")
         self.memoize = memoize
+        if memoize_cache_size is not None and (
+                not self.check_is_int(memoize_cache_size)
+                or self.check_is_bool(memoize_cache_size) or memoize_cache_size < 0):
+            raise Exception("'memoize_cache_size' must be a non-negative integer or None")
+        self.memoize_cache_size = memoize_cache_size
+        if not self.check_is_bool(memoize_training_matches):
+            raise Exception("'memoize_training_matches' must be True or False")
+        self.memoize_training_matches = memoize_training_matches
 
     @staticmethod
     def check_is_int(num):
@@ -340,7 +350,7 @@ class HEROS(BaseEstimator, TransformerMixin):
        
         # Initialize Objects
         self.iteration = 0
-        self.rule_population = RULE_POP() # Initialize rule sets
+        self.rule_population = RULE_POP(self.memoize_cache_size if self.memoize else None) # Initialize rule sets
         #if self.fitness_function == 'pareto' or self.nu == 1: #new 3/29/25
         if self.fitness_function == 'pareto': #new 3/29/25
             self.rule_pareto = RULE_PARETO()
@@ -437,6 +447,12 @@ class HEROS(BaseEstimator, TransformerMixin):
     
     def phase_one(self):
 
+        # Model evaluation masks belong to the preceding fixed-rule interval.
+        self.rule_population.training_match_cache.clear()
+        self.rule_population.training_match_bytes = 0
+        # The first interval includes initialization; later intervals exclude Phase II.
+        if self.iteration > 0:
+            self.timer.phase1_time_start()
         # CONVERGENCE ON NON-NEW DISCOVERY?? CHECKING WITH ARCHIVE
         continue_phase_one = True
         i = 0
@@ -531,7 +547,7 @@ class HEROS(BaseEstimator, TransformerMixin):
                 hit_rate = rp.cache_hit_count / total if total > 0 else 0.0
                 print(f"[Memo] eval_cache: {rp.cache_hit_count} hits / {total} lookups ({hit_rate:.1%} hit rate) | "
                       f"live_index: {rp.live_dedup_hit_count} dedup hits | "
-                      f"unique evaluations cached: {len(rp.eval_cache)}")
+                      f"retained summaries: {len(rp.eval_cache)} | evictions: {rp.eval_cache_evictions}")
         self.phase_one_ratio = float(i/self.iterations)
 
 
@@ -1208,6 +1224,9 @@ class HEROS(BaseEstimator, TransformerMixin):
             file.write(f"stored_model_iterations: {self.stored_model_iterations}\n")
             file.write(f"random_state: {self.random_state}\n")
             file.write(f"verbose: {self.verbose}\n")
+            file.write(f"memoize: {self.memoize}\n")
+            file.write(f"memoize_cache_size: {self.memoize_cache_size}\n")
+            file.write(f"memoize_training_matches: {self.memoize_training_matches}\n")
             if self.use_ek:
                 file.write(f"ek_weights: {self.env.ek_weights}\n")
 

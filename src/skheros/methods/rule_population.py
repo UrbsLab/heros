@@ -2,12 +2,13 @@ import copy
 import pandas as pd
 import math
 import ast
+import time
 from skheros.methods.rule import RULE
 import seaborn as sns
 import matplotlib.pyplot as plt
 from scipy.cluster.hierarchy import linkage #, dendrogram, leaves_list
 import networkx as nx
-from collections import defaultdict
+from collections import defaultdict, OrderedDict
 from itertools import combinations
 import struct
 from sklearn.ensemble import RandomForestClassifier
@@ -21,7 +22,7 @@ from sklearn.preprocessing import OneHotEncoder
 import matplotlib.pyplot as plt
 
 class RULE_POP:
-    def __init__(self):
+    def __init__(self, eval_cache_size=None):
         """ Initializes rule population objects. """
         self.pop_set = []  # List rule objects making up the rule population
         self.match_set = []  # List of references to rules in population that make up a temporary match set (i.e. rules with 'IF' conditions matching current instance state)
@@ -35,11 +36,58 @@ class RULE_POP:
         self.archive_discovered_rules = False #True value is experimental
         # Memoization caches (activated when heros.memoize=True; no-ops when False)
         self.eval_cache = {}          # standardized_eval_key -> evaluation summary dictionary (skip O(N) re-eval)
+        self.eval_cache_size = eval_cache_size
+        self.eval_cache_evictions = 0
+        if eval_cache_size is not None:
+            self.eval_cache = OrderedDict()
         self.live_index = {}          # standardized_dedup_key -> list of live RULE objects, in population order
+        self.live_index_enabled = False # remains True when an indexed population is empty
         self.cache_hit_count = 0      # eval_cache hits (O(N) eval skipped)
         self.cache_miss_count = 0     # eval_cache misses (full eval ran, inserted into cache)
         self.live_dedup_hit_count = 0 # live_index hits (numerosity bumped, no add to pop)
         self.memoization_fallback = False #unsupported values use full evaluation and duplicate scans
+        # Training-row membership is separate from historical evaluation summaries.
+        self.training_match_cache = {}
+        self.training_match_build_count = 0
+        self.training_match_cache_hits = 0
+        self.training_match_checks_computed = 0
+        self.training_match_checks_avoided = 0
+        self.training_match_build_seconds = 0.0
+        self.training_match_bytes = 0 # boolean payload only, excluding container overhead
+        self.training_match_peak_bytes = 0
+
+
+    def get_training_matches(self, rules, heros, np):
+        """Return read-only training masks in model rule order, or None for fallback."""
+        if (not heros.memoize or not getattr(heros, 'memoize_training_matches', False)
+                or self.memoization_fallback or heros.outcome_type != 'class'):
+            return None
+        keys = [rule._memoization_condition_key() for rule in rules]
+        if any(not isinstance(key, bytes) for key in keys):
+            self.memoization_fallback = True
+            self.training_match_cache.clear()
+            self.training_match_bytes = 0
+            return None
+        masks = []
+        for rule, key in zip(rules, keys):
+            if key in self.training_match_cache:
+                mask = self.training_match_cache[key]
+                self.training_match_cache_hits += 1
+                self.training_match_checks_avoided += heros.env.num_instances
+            else:
+                started = time.perf_counter()
+                mask = np.fromiter((rule.match(row, heros) for row in heros.env.train_data[0]),
+                                   dtype=bool, count=heros.env.num_instances)
+                mask.setflags(write=False)
+                self.training_match_build_seconds += time.perf_counter() - started
+                self.training_match_cache[key] = mask
+                self.training_match_build_count += 1
+                self.training_match_checks_computed += heros.env.num_instances
+                self.training_match_bytes += mask.nbytes
+                self.training_match_peak_bytes = max(self.training_match_peak_bytes,
+                                                     self.training_match_bytes)
+            masks.append(mask)
+        return masks
 
 
     def add_new_explored_rules(self,rule, heros):
@@ -78,6 +126,8 @@ class RULE_POP:
             self.memoization_fallback = True
         if self.memoization_fallback:
             return
+        if self.eval_cache_size == 0:
+            return
         if heros.outcome_type == 'class':
             rule_summary = {'instance_outcome_count': copy.deepcopy(rule.instance_outcome_count)}
         else:
@@ -90,10 +140,16 @@ class RULE_POP:
                 'outcome_range_prob': rule.outcome_range_prob,
             }
         self.eval_cache[key] = rule_summary
+        if self.eval_cache_size is not None:
+            self.eval_cache.move_to_end(key)
+            while len(self.eval_cache) > self.eval_cache_size:
+                self.eval_cache.popitem(last=False)
+                self.eval_cache_evictions += 1
 
 
     def rebuild_live_index(self):
         """Rebuild live_index from current pop_set. Call once after tree/load init."""
+        self.live_index_enabled = True
         self.live_index = {}
         for rule in self.pop_set:
             key = rule.standardized_dedup_key()
@@ -114,11 +170,15 @@ class RULE_POP:
     def change_rule_pop(self,iteration):
         self.pop_set_hold = copy.deepcopy(self.pop_set)
         self.pop_set = self.pop_set_archive[int(iteration)]
+        if self.live_index_enabled:
+            self.rebuild_live_index()
 
 
     def restore_rule_pop(self):
         self.pop_set = self.pop_set_hold
         self.pop_set_hold = None
+        if self.live_index_enabled:
+            self.rebuild_live_index()
 
 
     def make_match_set(self, instance,heros,random,np):
@@ -484,6 +544,8 @@ class RULE_POP:
                 self.memoization_fallback = True
             if not self.memoization_fallback and eval_key in self.eval_cache:
                 record = self.eval_cache[eval_key]
+                if self.eval_cache_size is not None:
+                    self.eval_cache.move_to_end(eval_key)
                 self.cache_hit_count += 1
                 front_updated = new_rule.restore_memoized_evaluation(record,heros,random,outcome_state)
                 heros.timer.rule_eval_time_stop() #rule evaluation time tracking
@@ -545,6 +607,7 @@ class RULE_POP:
         if self.archive_discovered_rules and not heros.memoize:
             self.add_new_explored_rules(new_rule,heros)
         if heros.memoize:
+            self.live_index_enabled = True
             key = new_rule.standardized_dedup_key()
             if isinstance(key,bytes):
                 self.live_index.setdefault(key,[]).append(new_rule)

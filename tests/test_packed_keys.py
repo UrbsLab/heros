@@ -2,6 +2,7 @@
 from decimal import Decimal
 import math
 import random
+import struct
 
 import numpy as np
 import pytest
@@ -10,6 +11,16 @@ from skheros.heros import HEROS
 from skheros.methods.rule_population import RULE_POP
 from skheros.methods.time_tracking import TIME_TRACK
 from .test_memoization import _class_environment, _make_mixed_dataset, _rule
+
+
+def test_condition_key_starts_with_count_and_keeps_sorted_feature_value_pairs():
+    h = _class_environment()
+    candidate = _rule(h, indexes=[3, 1], values=[1000, .5])
+    expected = (struct.pack('>I', 2)
+                + struct.pack('>I', 1) + b'cf' + struct.pack('>d', .5)
+                + struct.pack('>I', 3) + b'ci' + struct.pack('>I', 2)
+                + (1000).to_bytes(2, 'big', signed=True))
+    assert candidate.standardized_eval_key() == expected
 
 
 @pytest.mark.parametrize('left,right', [(0., -0.), (1, 1.), (True, np.int64(1)),

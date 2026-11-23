@@ -1042,9 +1042,9 @@ class RULE:
         condition_pairs = zip(self.condition_indexes, self.condition_values)
         sorted_conditions = sorted(condition_pairs)
 
-        # Start with the format version and the number of specified conditions.
+        # Start with the number of specified conditions.
         packed_count = struct.pack('>I', len(sorted_conditions))
-        key_parts = [b'\x01', packed_count]
+        key_parts = [packed_count]
         try:
             for feature_index, condition_value in sorted_conditions:
                 packed_index = struct.pack('>I', feature_index)
