@@ -1,4 +1,3 @@
-"""Memoization invariants, independent of optional expert-knowledge packages."""
 import copy
 import random
 from types import SimpleNamespace
@@ -20,7 +19,7 @@ def _make_mixed_dataset(seed=0):
     return X, y, [0, 1, 2, 3]
 
 
-def test_memoize_correctness():
+def test_memoization_keeps_predictions():
     X, y, categorical = _make_mixed_dataset(17)
     models = [HEROS(iterations=1500, pop_size=80, model_iterations=20,
                     model_pop_size=40, random_state=55, memoize=enabled,
@@ -49,7 +48,7 @@ def _rule(h, indexes=None, values=None, action=0):
 
 
 @pytest.mark.parametrize('birth_class', [0, 1, 2])
-def test_cached_class_preserves_front_fitness_and_rng(birth_class):
+def test_class_cache_keeps_fitness_and_random_state(birth_class):
     h = _class_environment()
     original = _rule(h)
     original.complete_rule_evaluation_class(h, random.Random(0), 1)
@@ -70,7 +69,7 @@ def test_cached_class_preserves_front_fitness_and_rng(birth_class):
     assert pop.eval_cache[original.standardized_eval_key()]['instance_outcome_count'][0] == 11
 
 
-def test_keys_preserve_bounds_order_and_action_identity():
+def test_keys_use_conditions_and_action():
     h = _class_environment()
     first = _rule(h, [1, 0], [[0., 5.], 1], 0)
     reordered = _rule(h, [0, 1], [1, [0., 5.]], 0)
@@ -82,7 +81,7 @@ def test_keys_preserve_bounds_order_and_action_identity():
     assert first.standardized_eval_key() != different_bounds.standardized_eval_key()
 
 
-def test_single_winner_replays_random_choice():
+def test_single_winner_keeps_random_state():
     h = _class_environment()
     h.env.train_data[1] = [0]*10 + [1]*19 + [2]*3 + [0]*22 + [1]*45 + [2]*29
     original = _rule(h)
@@ -99,7 +98,7 @@ def test_single_winner_replays_random_choice():
 
 
 @pytest.mark.parametrize('deleted', [0, 1])
-def test_live_index_preserves_first_duplicate_and_deletion(deleted):
+def test_live_index_updates_after_deletion(deleted):
     h = _class_environment()
     pop = RULE_POP()
     first, second = _rule(h), _rule(h)
@@ -116,7 +115,7 @@ def test_live_index_preserves_first_duplicate_and_deletion(deleted):
 
 
 @pytest.mark.parametrize('fitness,nu', [('accuracy', 1), ('pareto', 1), ('pareto', 2)])
-def test_quantitative_hit_preserves_metrics_without_probability_scan(fitness, nu):
+def test_quantitative_hit_reuses_outcome_probability(fitness, nu):
     env = SimpleNamespace(num_instances=4, outcome_ranked=[0., 1., 2., 3.],
                           train_data=[[[0.], [1.], [2.], [3.]], [0., 1., 2., 3.]],
                           feat_types=[0])
@@ -141,7 +140,7 @@ def test_quantitative_hit_preserves_metrics_without_probability_scan(fitness, nu
 
 @pytest.mark.parametrize('seed', [7, 17])
 @pytest.mark.parametrize('classes', [2, 3])
-def test_same_seed_population_state_and_predictions(seed, classes):
+def test_memoization_keeps_population_and_predictions(seed, classes):
     X, binary, categorical = _make_mixed_dataset(seed)
     y = binary if classes == 2 else np.where(binary, 2, X[:, 1].astype(int))
     def fit(enabled):

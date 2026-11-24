@@ -624,7 +624,7 @@ class RULE:
         return self._finish_class_evaluation(heros,random,target_instance_outcome)
 
     def _finish_class_evaluation(self,heros,random,target_instance_outcome):
-        """Apply class selection, metrics, and Pareto updates to a matching histogram."""
+        """Score a rule from its class counts"""
         front_updated = False #only actively used by pareto front rule-fitness
         # Assign class that yields highest rule accuracy - regardless of current target instance class
         self.instance_outcome_prop = copy.deepcopy(self.instance_outcome_count)
@@ -705,7 +705,7 @@ class RULE:
         return self._finish_quant_evaluation(heros)
 
     def _finish_quant_evaluation(self,heros,outcome_range_prob=None):
-        """Apply the same quantitative metrics and fitness to fresh and cached results."""
+        """Score a rule from its quantitative coverage and error"""
         front_updated = False #only actively used by pareto front rule-fitness
         # Calculate rule accuracy ***************************
         try:
@@ -988,7 +988,7 @@ class RULE:
         return full_binary_str"""
     
     def _condition_parts(self):
-        """Return the rule conditions in a hashable, order-independent form."""
+        """Sort the rule conditions for the tuple key"""
         condition_parts = []
         for feature_index, condition_value in zip(
                 self.condition_indexes, self.condition_values):
@@ -1003,14 +1003,14 @@ class RULE:
 
     @staticmethod
     def _pack_memoization_value(value):
-        """Pack a numeric category ('ci' or 'cf') or a numerical range ('q')."""
+        """Pack an integer category (ci), fractional category (cf) or range (q)"""
         if isinstance(value, list):
             lower_bound = float(value[0])
             upper_bound = float(value[1])
             if math.isnan(lower_bound) or math.isnan(upper_bound):
                 raise ValueError("NaN cannot be used in a packed range")
 
-            # Positive and negative zero compare equal, so give them the same bytes.
+            # Use the same bytes for positive and negative zero
             if lower_bound == 0:
                 lower_bound = 0.0
             if upper_bound == 0:
@@ -1018,7 +1018,7 @@ class RULE:
 
             return b'q' + struct.pack('>dd', lower_bound, upper_bound)
 
-        # Equal numeric categories, such as 1, 1.0 and True, need the same key.
+        # Whole numbers use the integer key even when stored as floats
         if isinstance(value, Integral):
             integer_value = int(value)
         elif isinstance(value, Real):
@@ -1031,18 +1031,18 @@ class RULE:
         else:
             raise TypeError("Unsupported memoization value")
 
-        # Store integers directly, including those too large for a 64-bit float.
+        # Store large integers without converting them to floats
         byte_count = max(1, (integer_value.bit_length() + 8) // 8)
         packed_length = struct.pack('>I', byte_count)
         packed_integer = integer_value.to_bytes(byte_count, 'big', signed=True)
         return b'ci' + packed_length + packed_integer
 
     def _memoization_condition_key(self):
-        """Build a packed key from conditions sorted by feature index."""
+        """Pack the conditions in feature index order"""
         condition_pairs = zip(self.condition_indexes, self.condition_values)
         sorted_conditions = sorted(condition_pairs)
 
-        # Start with the number of specified conditions.
+        # Write the condition count first
         packed_count = struct.pack('>I', len(sorted_conditions))
         key_parts = [packed_count]
         try:
@@ -1053,25 +1053,18 @@ class RULE:
                 key_parts.append(packed_value)
             return b''.join(key_parts)
         except (TypeError, ValueError, OverflowError, struct.error):
-            # The caller detects tuple keys and switches to full evaluation.
+            # A tuple key tells the caller to evaluate the rule again
             return self._condition_parts()
 
     def standardized_eval_key(self):
-        """Return the cache key for a completed rule evaluation.
-
-        Classification evaluations depend only on conditions. Quantitative evaluations
-        also depend on the action interval because it determines correct coverage.
-        """
+        """Use conditions for class counts and include the action for quantitative coverage"""
         condition_parts = self._memoization_condition_key()
         if isinstance(self.action, list):
             return self.standardized_dedup_key(condition_parts)
         return condition_parts
 
     def standardized_dedup_key(self, condition_key=None):
-        """Hashable (condition, action) key for the live-population index.
-        Matches RULE.equals() semantics: same condition and same action.
-        Reuse a condition key when the offspring loop has already built it.
-        """
+        """Include the action when checking whether two rules are duplicates"""
         if condition_key is None:
             condition_key = self._memoization_condition_key()
         if isinstance(condition_key, bytes):
@@ -1080,7 +1073,7 @@ class RULE:
             except (TypeError, ValueError, OverflowError, struct.error):
                 condition_key = self._condition_parts()
 
-        # Keep the tuple fallback when either part cannot be packed.
+        # Use a tuple if the conditions or action cannot be packed
         if isinstance(self.action, list):
             action_key = ('q', float(self.action[0]), float(self.action[1]))
         else:
@@ -1088,7 +1081,7 @@ class RULE:
         return (condition_key, action_key)
 
     def restore_memoized_evaluation(self, record, heros, random=None, birth_instance_outcome=None):
-        """Restore fixed-data statistics; return whether the current Pareto front changed."""
+        """Restore saved counts or errors and score against the current Pareto front"""
         if record['instance_outcome_count'] is not None:
             self.instance_outcome_count = copy.deepcopy(record['instance_outcome_count'])
             self.match_cover = sum(self.instance_outcome_count.values())

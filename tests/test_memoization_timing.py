@@ -1,4 +1,3 @@
-"""Evaluation timers count actual intervals once, including nested callers."""
 from types import SimpleNamespace
 
 import pytest
@@ -9,7 +8,7 @@ from skheros.heros import HEROS
 from .test_memoization import _make_mixed_dataset
 
 
-def test_nested_evaluation_time_is_the_union_of_intervals(monkeypatch):
+def test_nested_rule_timing_counts_once(monkeypatch):
     clock = SimpleNamespace(now=0.)
     monkeypatch.setattr(time_tracking, 'time', SimpleNamespace(time=lambda: clock.now))
     timer = TIME_TRACK()
@@ -34,7 +33,7 @@ def test_nested_evaluation_time_is_the_union_of_intervals(monkeypatch):
 
 
 @pytest.mark.parametrize('enabled', [False, True])
-def test_actual_learning_balances_nested_timers_and_phase_intervals(enabled, monkeypatch):
+def test_phase_one_timer_excludes_phase_two(enabled, monkeypatch):
     X, y, categorical = _make_mixed_dataset(7)
     clock = SimpleNamespace(now=0.)
     monkeypatch.setattr(time_tracking, 'time', SimpleNamespace(time=lambda: clock.now))
@@ -54,7 +53,7 @@ def test_actual_learning_balances_nested_timers_and_phase_intervals(enabled, mon
         return result
 
     def phase_two(h):
-        # An artificial long interval exposes accidental Phase II inclusion.
+        # Add time that should only count toward Phase II
         clock.now += 100.
         return original_phase_two(h)
 

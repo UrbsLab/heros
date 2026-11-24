@@ -34,19 +34,19 @@ class RULE_POP:
         #Experimental
         self.explored_rules = {}
         self.archive_discovered_rules = False #True value is experimental
-        # Memoization caches (activated when heros.memoize=True; no-ops when False)
-        self.eval_cache = {}          # standardized_eval_key -> evaluation summary dictionary (skip O(N) re-eval)
+        # Caches used when memoization is enabled
+        self.eval_cache = {}          # Saved evaluations by key
         self.eval_cache_size = eval_cache_size
         self.eval_cache_evictions = 0
         if eval_cache_size is not None:
             self.eval_cache = OrderedDict()
-        self.live_index = {}          # standardized_dedup_key -> list of live RULE objects, in population order
+        self.live_index = {}          # Rules with the same key in population order
         self.live_index_enabled = False # remains True when an indexed population is empty
-        self.cache_hit_count = 0      # eval_cache hits (O(N) eval skipped)
-        self.cache_miss_count = 0     # eval_cache misses (full eval ran, inserted into cache)
-        self.live_dedup_hit_count = 0 # live_index hits (numerosity bumped, no add to pop)
-        self.memoization_fallback = False #unsupported values use full evaluation and duplicate scans
-        # Training-row membership is separate from historical evaluation summaries.
+        self.cache_hit_count = 0      # Saved evaluations reused
+        self.cache_miss_count = 0     # Evaluations run after a cache miss
+        self.live_dedup_hit_count = 0 # Duplicates found through the index
+        self.memoization_fallback = False # Use the usual rule checks for unsupported values
+        # Save which training rows match each condition
         self.training_match_cache = {}
         self.training_match_build_count = 0
         self.training_match_cache_hits = 0
@@ -58,7 +58,7 @@ class RULE_POP:
 
 
     def get_training_matches(self, rules, heros, np):
-        """Return read-only training masks in model rule order, or None for fallback."""
+        """Get the training matches in the same order as the model rules"""
         if (not heros.memoize or not getattr(heros, 'memoize_training_matches', False)
                 or self.memoization_fallback or heros.outcome_type != 'class'):
             return None
@@ -120,7 +120,7 @@ class RULE_POP:
 
 
     def _put_eval_cache(self, rule, heros, eval_key=None):
-        """Snapshot fixed-data statistics; fitness and rule lifecycle state are not cached."""
+        """Save counts and errors for the current training data"""
         key = rule.standardized_eval_key() if eval_key is None else eval_key
         if not isinstance(key,bytes):
             self.memoization_fallback = True
@@ -148,7 +148,7 @@ class RULE_POP:
 
 
     def rebuild_live_index(self):
-        """Rebuild live_index from current pop_set. Call once after tree/load init."""
+        """Rebuild the index for the current rule population"""
         self.live_index_enabled = True
         self.live_index = {}
         for rule in self.pop_set:
@@ -417,7 +417,7 @@ class RULE_POP:
             if self.evaluate_offspring_rule(offspring,outcome_state,heros,random,eval_key):
                 front_updated = True
             if heros.memoize:
-                # Class action is determined by evaluation, so deduplicate afterwards.
+                # Pick the class action before checking for a duplicate
                 if not isinstance(offspring.action,list):
                     dedup_key = offspring.standardized_dedup_key(parts)
                 if not isinstance(dedup_key,bytes):
@@ -535,7 +535,7 @@ class RULE_POP:
 
 
     def evaluate_offspring_rule(self,new_rule,outcome_state,heros,random,eval_key=None):
-        """Evaluate or restore one candidate through the same metric/fitness calculation."""
+        """Score the offspring using saved counts and errors when available"""
         heros.timer.rule_eval_time_start() #rule evaluation time tracking
         if heros.memoize:
             if eval_key is None:
@@ -687,7 +687,7 @@ class RULE_POP:
         if self.live_index:
             key = rule.standardized_dedup_key()
             bucket = self.live_index.get(key,[])
-            # Use identity: RULE equality is ID-based, while membership tracks objects.
+            # Remove the exact object because rule equality only checks IDs
             for position, living_rule in enumerate(bucket):
                 if living_rule is rule:
                     bucket.pop(position)

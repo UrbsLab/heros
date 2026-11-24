@@ -93,7 +93,7 @@ class TIME_TRACK:
 
     # Rule Evaluation ************************************************************
     def rule_eval_time_start(self):
-        # Nested evaluation calls share the outer interval.
+        # Count nested evaluation time only once
         if self._rule_eval_depth == 0:
             self.time_start_rule_eval  = time.time()
         self._rule_eval_depth += 1

@@ -1,4 +1,3 @@
-"""Bounded summary retention must not change learning or the live rule index."""
 import copy
 import random
 
@@ -11,7 +10,7 @@ from skheros.methods.time_tracking import TIME_TRACK
 from .test_memoization import _class_environment, _make_mixed_dataset, _rule
 
 
-def test_lru_evicts_a_summary_without_removing_its_live_rule():
+def test_eviction_keeps_rule_in_population():
     h = _class_environment()
     h.timer = TIME_TRACK()
     pop = RULE_POP(eval_cache_size=2)
@@ -20,7 +19,7 @@ def test_lru_evicts_a_summary_without_removing_its_live_rule():
         rule.complete_rule_evaluation_class(h, random.Random(9), 1)
         pop.add_rule_to_pop(rule, h)
         pop._put_eval_cache(rule, h)
-    # A hit makes the first entry more recent than the second.
+    # Use the first entry again so the second one is evicted
     pop.evaluate_offspring_rule(_rule(h), 1, h, random.Random(9))
     third = _rule(h, indexes=[], values=[])
     third.complete_rule_evaluation_class(h, random.Random(9), 1)
@@ -29,7 +28,7 @@ def test_lru_evicts_a_summary_without_removing_its_live_rule():
     assert second.standardized_dedup_key() in pop.live_index
     assert pop.live_index[second.standardized_dedup_key()][0] is second
     assert pop.eval_cache_evictions == 1
-    # The evicted condition must be recomputed, not restored from a stale record.
+    # Evaluate the second rule again after eviction
     previous_hits, previous_misses = pop.cache_hit_count, pop.cache_miss_count
     pop.evaluate_offspring_rule(_rule(h, values=[0]), 1, h, random.Random(9))
     assert pop.cache_hit_count == previous_hits
@@ -37,7 +36,7 @@ def test_lru_evicts_a_summary_without_removing_its_live_rule():
     assert len(pop.eval_cache) == 2
 
 
-def test_zero_retention_keeps_duplicate_index_enabled():
+def test_zero_cache_size_keeps_duplicate_index():
     h = _class_environment()
     pop = RULE_POP(eval_cache_size=0)
     rule = _rule(h)
@@ -50,7 +49,7 @@ def test_zero_retention_keeps_duplicate_index_enabled():
 
 
 @pytest.mark.parametrize('size', [-1, 1.5, True, '1024'])
-def test_invalid_retention_limits_are_rejected(size):
+def test_invalid_cache_size(size):
     with pytest.raises(Exception, match='memoize_cache_size'):
         HEROS(memoize_cache_size=size)
 
@@ -71,7 +70,7 @@ def reference():
 
 
 @pytest.mark.parametrize('size', [0, 1, 8, 1024, None])
-def test_eviction_preserves_complete_learning_state_rng_and_predictions(size, reference):
+def test_cache_limit_keeps_training_results(size, reference):
     uncached, py_state, np_state = reference
     X, y, categorical = _make_mixed_dataset(17)
     cached = HEROS(iterations=300, pop_size=60, model_iterations=5,
@@ -93,7 +92,7 @@ def test_eviction_preserves_complete_learning_state_rng_and_predictions(size, re
     np.testing.assert_array_equal(left, right)
 
 
-def test_archived_population_switching_rebuilds_live_object_references():
+def test_index_follows_archived_population():
     h = _class_environment()
     pop = RULE_POP(eval_cache_size=2)
     for value in [1, 0]:
@@ -111,7 +110,7 @@ def test_archived_population_switching_rebuilds_live_object_references():
     assert actual == expected
 
 
-def test_empty_archive_preserves_enabled_index_when_restoring_rules():
+def test_restore_index_after_empty_archive():
     h = _class_environment()
     pop = RULE_POP()
     pop.rebuild_live_index()
@@ -124,7 +123,7 @@ def test_empty_archive_preserves_enabled_index_when_restoring_rules():
     assert pop.live_index[restored.standardized_dedup_key()][0] is restored
 
 
-def test_archive_switching_does_not_enable_an_off_population_index():
+def test_archive_switch_keeps_index_off():
     h = _class_environment()
     h.memoize = False
     pop = RULE_POP()
@@ -136,7 +135,7 @@ def test_archive_switching_does_not_enable_an_off_population_index():
     assert not pop.live_index_enabled
 
 
-def test_saved_run_parameters_record_memoization_settings(tmp_path):
+def test_save_memoization_settings(tmp_path):
     h = HEROS(memoize=True, memoize_cache_size=1024, memoize_training_matches=True)
     output = tmp_path / 'parameters.txt'
     h.save_run_params(output)

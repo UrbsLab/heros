@@ -28,9 +28,9 @@ class HEROS(BaseEstimator, TransformerMixin):
         A Scikit-Learn compatible implementation of the 'Heuristic Evolutionary Rule Optimization System' (HEROS) Algorithm.
         ..
             General Parameters
-        :param memoize: Reuse rule evaluation statistics within this fit (default False).
-        :param memoize_cache_size: Maximum retained evaluation summaries, or None for no limit. Zero disables summary retention without disabling the live rule index.
-        :param memoize_training_matches: Reuse rule matches across model evaluations within a Phase II interval (requires memoize=True).
+        :param memoize: Reuse rule evaluations during training (default False)
+        :param memoize_cache_size: Maximum cached evaluations (None for no limit, 0 to keep only the duplicate index)
+        :param memoize_training_matches: Reuse training row matches when scoring models (requires memoize=True)
         :param outcome_type: Defines the outcome type (Must be 'class' for classification, or 'quant' for quantiative outcome)
         :param iterations: The number of rule training cycles to run. (Must be nonnegative integer)
         :param pop_size: Maximum 'micro' rule population size, i.e. sum of rule numerosities. (Must be nonnegative integer)
@@ -394,8 +394,7 @@ class HEROS(BaseEstimator, TransformerMixin):
         if self.rule_pop_init == 'dt' or self.rule_pop_init == 'dt_bstrap':
             self.rule_population.archive_rule_pop(0)
 
-        # Build memoization live_index from initial population (covers tree_init / load paths
-        # that bypass add_rule_to_pop and therefore don't auto-maintain the index)
+        # Index rules that came from tree or population initialization
         if self.memoize:
             self.rule_population.rebuild_live_index()
 
@@ -447,10 +446,10 @@ class HEROS(BaseEstimator, TransformerMixin):
     
     def phase_one(self):
 
-        # Model evaluation masks belong to the preceding fixed-rule interval.
+        # Clear model matches before evolving rules again
         self.rule_population.training_match_cache.clear()
         self.rule_population.training_match_bytes = 0
-        # The first interval includes initialization; later intervals exclude Phase II.
+        # Restart the Phase I timer after returning from Phase II
         if self.iteration > 0:
             self.timer.phase1_time_start()
         # CONVERGENCE ON NON-NEW DISCOVERY?? CHECKING WITH ARCHIVE

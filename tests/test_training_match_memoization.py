@@ -1,5 +1,3 @@
-"""Training-match reuse must preserve votes, random draws and full learning."""
-import copy
 import pickle
 import random
 from decimal import Decimal
@@ -16,7 +14,7 @@ from .test_memoization import _class_environment, _make_mixed_dataset, _rule
 from .test_memoization_retention import state
 
 
-def test_training_masks_reuse_conditions_across_actions_and_preserve_tie_rng(monkeypatch):
+def test_rules_with_same_conditions_share_matches(monkeypatch):
     h = _class_environment()
     h.memoize_training_matches = False
     h.rule_population = RULE_POP()
@@ -55,7 +53,7 @@ def test_training_masks_reuse_conditions_across_actions_and_preserve_tie_rng(mon
     assert random.getstate() == expected_rng
 
 
-def test_training_masks_preserve_missing_values_bounds_and_condition_changes():
+def test_matches_update_when_bounds_change():
     h = _class_environment()
     h.memoize_training_matches = True
     h.env = SimpleNamespace(feat_types=[0], num_instances=4, classes=[0, 1],
@@ -71,7 +69,7 @@ def test_training_masks_preserve_missing_values_bounds_and_condition_changes():
     assert not np.shares_memory(first, second)
 
 
-def test_unsupported_model_condition_disables_reuse_before_partial_mask_build():
+def test_unsupported_condition_skips_match_cache():
     h = _class_environment()
     h.memoize_training_matches = True
     pop = RULE_POP()
@@ -83,7 +81,7 @@ def test_unsupported_model_condition_disables_reuse_before_partial_mask_build():
 
 
 @pytest.mark.parametrize('value', [0, None, 'True'])
-def test_training_match_flag_requires_boolean(value):
+def test_invalid_training_match_flag(value):
     with pytest.raises(Exception, match='memoize_training_matches'):
         HEROS(memoize_training_matches=value)
 
@@ -97,7 +95,7 @@ def uncached_reference():
 
 
 @pytest.mark.parametrize('limit', [None, 1, 1024])
-def test_training_match_reuse_and_retention_preserve_learning_and_serialization(limit, uncached_reference):
+def test_training_matches_keep_fit_and_pickle_results(limit, uncached_reference):
     reference, expected_rng, expected_np = uncached_reference
     X, y, categorical = _make_mixed_dataset(29)
     h = HEROS(iterations=400, pop_size=60, model_iterations=10,
@@ -113,17 +111,16 @@ def test_training_match_reuse_and_retention_preserve_learning_and_serialization(
     assert pop.training_match_build_count > 0
     assert pop.training_match_checks_avoided > pop.training_match_checks_computed
     assert pop.training_match_peak_bytes >= pop.training_match_bytes > 0
-    # Model scoring does not attach training masks to persistent model objects.
+    # Keep the masks out of the saved model rules
     assert all(not any('training_match' in key for key in vars(m)) for m in h.model_population.pop_set)
     restored = pickle.loads(pickle.dumps(h))
     assert state(restored) == state(h)
-    for model in [reference, h, restored]:
+    random.seed(801)
+    expected = reference.predict_proba(X, whole_rule_pop=False)
+    for model in [h, restored]:
         random.seed(801)
         prediction = model.predict_proba(X, whole_rule_pop=False)
-        if model is reference:
-            expected = prediction
-        else:
-            np.testing.assert_array_equal(prediction, expected)
+        np.testing.assert_array_equal(prediction, expected)
     old_cache = h.rule_population.training_match_cache
     h.fit(X, 1-y, cat_feat_indexes=categorical)
     assert h.rule_population.training_match_cache is not old_cache
@@ -135,7 +132,7 @@ def test_training_match_reuse_and_retention_preserve_learning_and_serialization(
 
 
 @pytest.mark.parametrize('initialization', [None, 'dt', 'dt_bstrap', 'load'])
-def test_training_matches_with_initialization_and_archived_predictions(initialization):
+def test_training_matches_with_rule_initialization(initialization):
     X, y, categorical = _make_mixed_dataset(43)
     parameters = dict(iterations=200, pop_size=60, model_iterations=5,
                       model_pop_size=25, random_state=43, rule_pop_init=initialization,
@@ -153,13 +150,11 @@ def test_training_matches_with_initialization_and_archived_predictions(initializ
                    memoize_training_matches=True).fit(X, y, cat_feat_indexes=categorical, pop_df=population)
     assert state(cached) == state(baseline)
     assert random.getstate() == expected_rng
-    for model in [baseline, cached]:
-        random.seed(801)
-        actual = model.predict_proba(X, whole_rule_pop=True, rule_pop_iter=100)
-        if model is baseline:
-            expected = actual
-        else:
-            np.testing.assert_array_equal(actual, expected)
+    random.seed(801)
+    expected = baseline.predict_proba(X, whole_rule_pop=True, rule_pop_iter=100)
+    random.seed(801)
+    actual = cached.predict_proba(X, whole_rule_pop=True, rule_pop_iter=100)
+    np.testing.assert_array_equal(actual, expected)
     pop = cached.rule_population
     expected_index = {}
     for rule in pop.pop_set:
@@ -167,7 +162,7 @@ def test_training_matches_with_initialization_and_archived_predictions(initializ
     assert {key: [id(rule) for rule in bucket] for key, bucket in pop.live_index.items()} == expected_index
 
 
-def test_master_memoization_switch_disables_training_match_storage():
+def test_memoization_off_leaves_caches_empty():
     X, y, categorical = _make_mixed_dataset(29)
     h = HEROS(iterations=100, pop_size=60, model_iterations=5, model_pop_size=25,
               random_state=29, memoize=False, memoize_cache_size=1,
@@ -181,7 +176,7 @@ def test_master_memoization_switch_disables_training_match_storage():
 @pytest.mark.parametrize('workflow', ['missing', 'multiclass', 'expert_weights',
                                       'fractional_categories', 'random_models', 'no_compaction',
                                       'accuracy_fitness', 'accuracy_power'])
-def test_training_match_reuse_preserves_classification_workflows(workflow):
+def test_training_matches_keep_classification_results(workflow):
     X, y, categorical = _make_mixed_dataset(67)
     arguments = dict(cat_feat_indexes=categorical)
     parameters = dict(iterations=300, pop_size=60, model_iterations=10,
@@ -216,10 +211,8 @@ def test_training_match_reuse_preserves_classification_workflows(workflow):
     np.testing.assert_array_equal(actual_np[1], expected_np[1])
     assert not cached.rule_population.memoization_fallback
     assert cached.rule_population.training_match_build_count > 0
-    for model in [baseline, cached]:
-        random.seed(801)
-        actual = model.predict_proba(X, whole_rule_pop=True)
-        if model is baseline:
-            expected = actual
-        else:
-            np.testing.assert_array_equal(actual, expected)
+    random.seed(801)
+    expected = baseline.predict_proba(X, whole_rule_pop=True)
+    random.seed(801)
+    actual = cached.predict_proba(X, whole_rule_pop=True)
+    np.testing.assert_array_equal(actual, expected)
