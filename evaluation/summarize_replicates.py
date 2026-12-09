@@ -25,7 +25,9 @@ if 'vacuous_tolerance' in df and df['vacuous_tolerance'].nunique() > 1:
     swept = df['config'] != 'baseline'
     df.loc[swept, 'config'] = df.loc[swept, 'config'] + '_tol' + df.loc[swept, 'vacuous_tolerance'].astype(str)
 
-metrics = ['rule set size', 'train balanced acc', 'test balanced acc', 'test coverage', 'rule pop size', 'run time (s)']
+metrics = ['rule set size', 'train balanced acc', 'test balanced acc', 'test coverage', 'rule pop size', 'run time (s)',
+           'conditions per rule']
+metrics = [m for m in metrics if m in df]  # runs from before 'conditions per rule' was recorded lack it
 counts = df.groupby('config').agg(runs=('seed', 'size'), folds=('fold', 'nunique'), seeds=('seed', 'nunique'))
 print(f"Completed runs per config:\n{counts.to_string()}\n")
 summary = df.groupby('config')[metrics].mean().add_prefix('mean ')

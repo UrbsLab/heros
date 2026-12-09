@@ -14,7 +14,7 @@ ITERATIONS=50000                                              # HEROS rule-learn
 CV=10                                                         # folds per seed
 SEEDS=20                                                      # seeds per config
 TIME=4:00:00                                                  # Slurm time limit per task (raise for big datasets / more iterations)
-NUM_QUANTILES=50                                              # local_quant_opt_v7: quantile bins per feature
+NUM_QUANTILES=0.1                                              # local_quant_opt_v7: quantile bins per feature
 ALPHA=0.05                                                    # local_quant_opt_v7: significance_alpha (1 disables the test)
 MIN_INSTANCES=10                                              # local_quant_opt_v7: min_interval_instances
 # -------------------------------------------------------------------------------------------------------------------

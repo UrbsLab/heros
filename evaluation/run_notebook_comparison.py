@@ -75,6 +75,14 @@ elif example_dataset == 'MUX6_QF_500': # MUX6 500 instance CV partition with R_2
     test_data_path = 'evaluation/datasets/unit_testing/A_multiplexer_6_bit_500_inst_QF_CV_Test_1.txt'
     excluded_columns = ['Group']
     cat_feat_indexes = [0, 1, 2, 3]
+elif example_dataset == 'MIMIC':
+    train_data_path = 'evaluation/datasets/MIMIC/dataset.csv'
+    test_data_path = None
+    outcome_label = '<your outcome column>'   # must be coded 0/1
+    instanceID_label = '<ID column, if any>'
+    excluded_columns = []                     # e.g. dates or other IDs that shouldn't be features
+    cat_feat_indexes = []                     # 0-based positions of categorical features, after dropping excluded/ID/outcome columns
+    split_data = True
 else:
     raise ValueError('Dataset must be MUX6, MUX6_QF, MUX6_QF_SPLIT, MUX6_QF_500, or one of ' + ', '.join(QUANT_DATASETS))
 sep = '\t' if train_data_path.endswith('.txt') else ','
@@ -197,7 +205,8 @@ for name, method in configs:
 
     results.append({'config': name, 'fold': args.fold, 'seed': args.seed, 'rule set size': len(model_rules),
                     'train balanced acc': round(train_bal_acc, 3), 'test balanced acc': round(test_bal_acc, 3),
-                    'test coverage': round(test_coverage, 3), 'rule pop size': len(pop), 'run time (s)': round(run_time, 1)})
+                    'test coverage': round(test_coverage, 3), 'rule pop size': len(pop), 'run time (s)': round(run_time, 1),
+                    'conditions per rule': round(float(np.mean([len(r.condition_indexes) for r in h.model_population.pop_set[best].rule_set] or [0])), 3)})
 
 print(f"\n{'=' * 30} {example_dataset} summary ({len(y)} train / {len(y_test)} test rows) {'=' * 30}")
 print(pd.DataFrame(results).to_string(index=False))
