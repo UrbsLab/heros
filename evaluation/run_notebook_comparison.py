@@ -78,8 +78,7 @@ elif example_dataset == 'MUX6_QF_500': # MUX6 500 instance CV partition with R_2
 elif example_dataset == 'MIMIC':
     train_data_path = 'evaluation/datasets/MIMIC/dataset.csv'
     test_data_path = None
-    outcome_label = '<your outcome column>'   # must be coded 0/1
-    instanceID_label = '<ID column, if any>'
+    outcome_label = 'cam_icu_positive'   # must be coded 0/1
     excluded_columns = []                     # e.g. dates or other IDs that shouldn't be features
     cat_feat_indexes = []                     # 0-based positions of categorical features, after dropping excluded/ID/outcome columns
     split_data = True
