@@ -80,7 +80,7 @@ elif example_dataset == 'MIMIC':
     test_data_path = None
     outcome_label = 'cam_icu_positive'   # must be coded 0/1
     excluded_columns = ['hadm_id', 'stay_id', 'intime', 'outtime', 'sepsis_onset', 'delirium_onset']                     # e.g. dates or other IDs that shouldn't be features
-    cat_feat_indexes = [3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]                     # 0-based positions of categorical features, after dropping excluded/ID/outcome columns
+    cat_feat_indexes = [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]                # 0-based positions of categorical features, after dropping excluded/ID/outcome columns
     split_data = True
 else:
     raise ValueError('Dataset must be MUX6, MUX6_QF, MUX6_QF_SPLIT, MUX6_QF_500, or one of ' + ', '.join(QUANT_DATASETS))
