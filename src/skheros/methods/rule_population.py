@@ -863,6 +863,10 @@ class RULE_POP:
             categorical_dict = {}  # For categorical features: {orig_feat_idx: set of values}
             
             for idx, (direction, threshold) in zip(condition_indexes, condition_values):
+                # sklearn (>=1.3) uses threshold=inf for a split that separates missing values (NaN) from all observed values.
+                # HEROS conditions cannot express "feature is missing", so skip such conditions (otherwise bounds become +inf).
+                if not np.isfinite(threshold):
+                    continue
                 # Check if this is a one-hot encoded feature
                 if idx in onehot_mapping:
                     # This is a one-hot encoded categorical feature
