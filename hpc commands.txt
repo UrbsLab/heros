@@ -1,0 +1,20 @@
+ssh bhatnagarl@esplhpccompbio-lv01.csmc.edu
+cd ~/common/heros
+
+cp evaluation/hpc/submit_replicates.sh submit_<name>.sh
+nano submit_<name>.sh          # set RUN_NAME, DATASET, ITERATIONS, SEEDS, TIME   (Ctrl+O, Enter, Ctrl+X)
+bash submit_<name>.sh
+
+
+ON LAPTOP
+cd ~/Projects/heros
+scp -r bhatnagarl@hpc-transfer01.csmc.edu:/common/bhatnagarl/heros/results/<RUN_NAME> ./results/
+scp -r bhatnagarl@hpc-transfer01.csmc.edu:/common/bhatnagarl/heros/logs/v7_gametesA "C:\Users\BhatnagarL\Projects\heros\logs\"
+
+
+runs: 
+
+- test_25_C
+- test_50
+- test_75
+- test_100

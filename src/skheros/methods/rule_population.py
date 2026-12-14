@@ -2,8 +2,7 @@ import copy
 import pandas as pd
 import math
 import ast
-#from skheros.methods.rule import RULE
-from src.skheros.methods.rule import RULE
+from .rule import RULE
 import seaborn as sns
 import matplotlib.pyplot as plt
 from scipy.cluster.hierarchy import linkage #, dendrogram, leaves_list
@@ -23,10 +22,11 @@ import matplotlib.pyplot as plt
 import numpy as np
 
 
-from src.skheros.methods.zadia_project import Soft_Gini_SGD, delta_rule_mutation, tree_split
-from src.skheros.methods.zadia_exp_v2 import multi_feature_GD
-from src.skheros.methods.zadia_experiment import multi_iter_GD
-from src.skheros.methods.lyra_project import local_quantitative_optmization, local_quantitative_optimization_v3, local_quantitative_optimization_v4, local_quantitative_optimization_v5, local_quantitative_optimization_v6, local_quantitative_optimization_v7
+from .zadia_project import Soft_Gini_SGD, delta_rule_mutation, tree_split
+from .zadia_exp_v2 import multi_feature_GD
+from .zadia_experiment import multi_iter_GD
+from .lyra_project import local_quantitative_optmization, local_quantitative_optimization_v3, local_quantitative_optimization_v4, local_quantitative_optimization_v5, local_quantitative_optimization_v6
+from .interval_search_optimization import interval_search_optimization
 
 
 class RULE_POP:
@@ -235,8 +235,8 @@ class RULE_POP:
             offspring = local_quantitative_optimization_v5(offspring, instance_state, heros, random, np, outcome_state)
         elif method == 'local_quantitative_optimization_v6':
             offspring = local_quantitative_optimization_v6(offspring, instance_state, heros, random, np, outcome_state)
-        elif method == 'local_quantitative_optimization_v7':
-            offspring = local_quantitative_optimization_v7(offspring, instance_state, heros, random, np, outcome_state)
+        elif method == 'interval_search_optimization':
+            offspring = interval_search_optimization(offspring, instance_state, heros, random, np, outcome_state)
         else:
             raise ValueError(f"Unsupported optimization method: {method}")
 
@@ -274,7 +274,7 @@ class RULE_POP:
         instance_state = instance[0] #instance feature values
         outcome_state = instance[1] #instance outcome value
         # No parents to select if {M} is empty: happens only when covering discarded a rule left with no conditions
-        # (local_quantitative_optimization_v7 can drop every condition); otherwise covering always adds a matching rule
+        # (interval_search_optimization can drop every condition); otherwise covering always adds a matching rule
         if len(self.match_set) == 0:
             return []
         # PARENT SELECTION *****************************************
@@ -312,7 +312,7 @@ class RULE_POP:
         # LYRA OPTIMIZATION OPERATOR
         for i, offspring in enumerate(offspring_list):
             offspring_list[i] = self.apply_selected_optimization(offspring, instance_state, heros, random, np, outcome_state)
-        # discard offspring left with no conditions (local_quantitative_optimization_v7 can drop every condition), as covering does
+        # discard offspring left with no conditions (interval_search_optimization can drop every condition), as covering does
         offspring_list = [offspring for offspring in offspring_list if len(offspring.condition_indexes) > 0]
 
 
@@ -972,10 +972,10 @@ class RULE_POP:
                 rule_obj = local_quantitative_optimization_v5(rule_obj, None, heros, random, np)
             elif getattr(heros, 'optimization_method', None) == 'local_quantitative_optimization_v6':
                 rule_obj = local_quantitative_optimization_v6(rule_obj, None, heros, random, np)
-            elif getattr(heros, 'optimization_method', None) == 'local_quantitative_optimization_v7':
-                rule_obj = local_quantitative_optimization_v7(rule_obj, None, heros, random, np)
+            elif getattr(heros, 'optimization_method', None) == 'interval_search_optimization':
+                rule_obj = interval_search_optimization(rule_obj, None, heros, random, np)
                 rule_obj.remove_vacuous_conditions(heros, np) # same pruning apply_selected_optimization does after optimizing
-                if len(rule_obj.condition_indexes) == 0: # v7 dropped every condition: a completely general rule is not added
+                if len(rule_obj.condition_indexes) == 0: # every condition was dropped: a completely general rule is not added
                     continue
             try: #FUTURE EXPANSION TO QUANTITATIVE OUTCOMES NEEDED
                 if hasattr(rule_obj, 'complete_rule_evaluation_class'): #Evaluates rules and assignes best outcome.

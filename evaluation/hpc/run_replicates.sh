@@ -6,10 +6,10 @@
 #   mkdir -p logs
 #   sbatch --array=0-199 evaluation/hpc/run_replicates.sh baseline
 #   sbatch --array=0-199 evaluation/hpc/run_replicates.sh local_quant_opt_tree
-#   sbatch --array=0-199 evaluation/hpc/run_replicates.sh local_quant_opt_gini
-# Optional 2nd/3rd args: dataset (default MUX6_QF_500) and results folder. Set CV=<k> to change the fold count,
+#   sbatch --array=0-199 evaluation/hpc/run_replicates.sh interval_search
+# Optional 2nd/3rd args: dataset (default MUX6_QUANT) and results folder. Set CV=<k> to change the fold count,
 # ITERATIONS=<n> to change the HEROS iterations (default 50000) and TOLERANCE=<t> to set vacuous_tolerance (default 0).
-# local_quant_opt_v7 settings: NUM_QUANTILES=<q> (default 10), ALPHA=<a> significance_alpha (default 0.05),
+# interval_search settings: NUM_QUANTILES=<q> (default 10), ALPHA=<a> significance_alpha (default 0.05),
 # MIN_INSTANCES=<m> min_interval_instances (default 10). Other configs ignore them.
 #SBATCH -p defq
 #SBATCH --job-name=heros_rep
@@ -21,8 +21,8 @@
 #SBATCH -o logs/%x_%A_%a.out
 #SBATCH -e logs/%x_%A_%a.err
 
-CONFIG=${1:?usage: sbatch --array=0-199 run_replicates.sh <baseline|local_quant_opt_tree|> [dataset] [results_dir]}
-DATASET=${2:-MUX6_QF_500}
+CONFIG=${1:?usage: sbatch --array=0-199 run_replicates.sh <baseline|local_quant_opt_tree|interval_search> [dataset] [results_dir]}
+DATASET=${2:-MUX6_QUANT}
 RESULTS_DIR=${3:-results/replicates/$DATASET}
 CV=${CV:-10}
 ITERATIONS=${ITERATIONS:-50000}

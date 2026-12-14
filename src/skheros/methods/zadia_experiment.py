@@ -1,5 +1,5 @@
 import math
-from src.skheros.methods.zadia_project import Soft_Gini_SGD
+from .zadia_project import Soft_Gini_SGD
 
 def compute_soft_gini(self, heros, np, k=1):
     """

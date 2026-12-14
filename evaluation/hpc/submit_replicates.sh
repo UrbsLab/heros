@@ -9,14 +9,14 @@
 RUN_NAME=tree_tolerance                                       # results go to results/$RUN_NAME, logs to logs/$RUN_NAME
 CONFIGS="local_quant_opt_tree"                                # any configs from run_notebook_comparison.py
 TOLERANCES="0 0.1 0.2"                                        # vacuous_tolerance values; each config runs once per value
-DATASET=MUX6_QF_500                                           # any dataset name from run_notebook_comparison.py
+DATASET=MUX6_QUANT                                            # any dataset name from run_notebook_comparison.py
 ITERATIONS=50000                                              # HEROS rule-learning iterations
 CV=10                                                         # folds per seed
 SEEDS=20                                                      # seeds per config
 TIME=4:00:00                                                  # Slurm time limit per task (raise for big datasets / more iterations)
-NUM_QUANTILES=0.1                                              # local_quant_opt_v7: quantile bins per feature
-ALPHA=0.05                                                    # local_quant_opt_v7: significance_alpha (1 disables the test)
-MIN_INSTANCES=10                                              # local_quant_opt_v7: min_interval_instances
+NUM_QUANTILES=0.1                                              # interval_search: quantile bins per feature
+ALPHA=0.05                                                    # interval_search: significance_alpha (1 disables the test)
+MIN_INSTANCES=10                                              # interval_search: min_interval_instances
 # -------------------------------------------------------------------------------------------------------------------
 
 RUN_DIR=results/$RUN_NAME

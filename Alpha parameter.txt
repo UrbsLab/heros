@@ -1,0 +1,13 @@
+Alpha parameter
+
+ALPHA (significance_alpha): v7's significance test
+When v7 optimizes a quantitative condition, it picks the best interval by Gini. It then asks whether that split of the instances matching the rest of the rule is statistically significant: a chi-square test on the inside/outside × class table, at ALPHA / (number of intervals tried).
+
+Significant: the condition is set to that interval.
+Not significant: the condition is dropped, because the feature isn't helping once the other conditions are applied. The exception is a rule's only condition.
+So ALPHA sets how much evidence a condition needs to stay in the rule:
+
+Smaller (e.g. 0.01): stricter, so more conditions are dropped and rules are shorter and more general. The risk is dropping real but weak signal, especially in rules that match few instances.
+Larger (e.g. 0.2): more lenient, so more conditions survive, with a higher risk of keeping noise conditions.
+1: turns the test off. v7 then always keeps the best interval, which is the earlier overfitting behaviour.
+The test is judged locally, on the instances the rest of the rule matches.
