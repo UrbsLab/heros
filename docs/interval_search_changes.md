@@ -30,7 +30,7 @@ The optimizer runs at three points: on rules made by covering, on offspring from
 
 | Parameter | Default | Effect |
 |---|---|---|
-| `num_quantiles` | 10 | Quantile bins per feature. An integer is a bin count; a decimal between 0 and 1 is a fraction of the training instances (0.05 with 1,000 instances gives 50 bins). |
+| `grid_resolution` | 10 | Quantile bins per feature. An integer is a bin count; a decimal between 0 and 1 is a fraction of the training instances (0.05 with 1,000 instances gives 50 bins). |
 | `significance_alpha` | 0.05 | Significance level for keeping a condition. Lower values drop more conditions; 1 turns the test off. |
 | `min_interval_instances` | 10 | Fewest matching instances an interval may contain. |
 | `vacuous_tolerance` | 0 | After any optimizer runs, drops quantitative conditions that exclude almost no training instances, while the total fraction excluded stays within this value. 0 drops only conditions that exclude nothing. |

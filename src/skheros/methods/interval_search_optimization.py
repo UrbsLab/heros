@@ -39,26 +39,26 @@ def rule_match_mask(rule, X, heros, np, excluded_feature=None):
     return mask
 
 
-def resolve_num_quantiles(num_quantiles, num_instances):
-    """bin count from num_quantiles: an integer is used as is, a float in (0, 1) is a fraction of the number of training
+def resolve_grid_resolution(grid_resolution, num_instances):
+    """bin count from grid_resolution: an integer is used as is, a float in (0, 1) is a fraction of the number of training
     instances (rounded, at least 2 bins)"""
 
-    if isinstance(num_quantiles, float):
-        return max(2, int(round(num_quantiles * num_instances)))
-    return num_quantiles
+    if isinstance(grid_resolution, float):
+        return max(2, int(round(grid_resolution * num_instances)))
+    return grid_resolution
 
 
-def quantile_cut_points(heros, np, num_quantiles):
+def quantile_cut_points(heros, np, grid_resolution):
     """return {feature index: sorted array of cut points} for every quantitative feature, where the cut points split the
-    feature's training values (missing values left out) into num_quantiles quantile bins, e.g. num_quantiles = 10 gives the
-    10th, 20th, ..., 90th percentiles. num_quantiles may also be a float in (0, 1), a fraction of the number of training
-    instances (see resolve_num_quantiles). Duplicate cut points (from tied values) are merged. Built once per training run
+    feature's training values (missing values left out) into grid_resolution quantile bins, e.g. grid_resolution = 10 gives the
+    10th, 20th, ..., 90th percentiles. grid_resolution may also be a float in (0, 1), a fraction of the number of training
+    instances (see resolve_grid_resolution). Duplicate cut points (from tied values) are merged. Built once per training run
     and cached on heros.env."""
 
     cache = getattr(heros.env, 'lqo_cut_points', None)
-    if cache is None or cache[0] != num_quantiles:
+    if cache is None or cache[0] != grid_resolution:
         X, _ = training_arrays(heros, np)
-        num_bins = resolve_num_quantiles(num_quantiles, X.shape[0])
+        num_bins = resolve_grid_resolution(grid_resolution, X.shape[0])
         heros.env.lqo_num_bins = num_bins
         probabilities = np.arange(1, num_bins) / num_bins
         cut_points = {}
@@ -67,7 +67,7 @@ def quantile_cut_points(heros, np, num_quantiles):
                 column = X[:, feat]
                 column = column[~np.isnan(column)]
                 cut_points[feat] = np.unique(np.quantile(column, probabilities)) if column.size > 0 else np.array([])
-        heros.env.lqo_cut_points = (num_quantiles, cut_points)
+        heros.env.lqo_cut_points = (grid_resolution, cut_points)
 
     return heros.env.lqo_cut_points[1]
 
@@ -102,7 +102,7 @@ def interval_search_optimization(rule, target_state, heros, random, np, target_o
 def interval_search_pass(rule, target_state, heros, random, np, target_outcome=None):
     """one pass of interval_search_optimization: optimize each quantitative condition by exhaustive search over quantile
     intervals. For each quantitative feature (in random order), the candidate bounds are -inf, the feature's quantile cut points (see quantile_cut_points, number of
-    bins set by heros.num_quantiles) and +inf. Every [lower, upper] pair with lower < upper splits the training instances
+    bins set by heros.grid_resolution) and +inf. Every [lower, upper] pair with lower < upper splits the training instances
     that match the rest of the rule (and have a value for the feature) into inside and outside the interval, and the
     interval with the lowest weighted Gini impurity of that split replaces the condition (rule fitness and the pareto front
     are not used). Ties go to the interval matching more instances (the more general one), then the lower interval.
@@ -126,7 +126,7 @@ def interval_search_pass(rule, target_state, heros, random, np, target_outcome=N
         return rule
 
     X, class_codes = training_arrays(heros, np)
-    cut_points = quantile_cut_points(heros, np, getattr(heros, 'num_quantiles', 10))
+    cut_points = quantile_cut_points(heros, np, getattr(heros, 'grid_resolution', 10))
     num_classes = len(heros.env.classes)
     significance_alpha = getattr(heros, 'significance_alpha', 0.05)
     min_interval_instances = max(1, getattr(heros, 'min_interval_instances', 10))

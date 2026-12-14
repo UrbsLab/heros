@@ -22,7 +22,7 @@ class HEROS(BaseEstimator, TransformerMixin):
     def __init__(self,outcome_type='class',iterations=100000,pop_size=1000,cross_prob=0.8,mut_prob=0.04,nu=1,beta=0.2,theta_sel=0.5,fitness_function='pareto',
                  subsumption='both',rsl=0,feat_track=None,model_iterations=500,model_pop_size=100, model_pop_init = 'target_acc', new_gen=1.0,merge_prob=0.1,
                  rule_pop_init=None,compaction='sub',track_performance=0,model_tracking=False,stored_rule_iterations=None,stored_model_iterations=None,random_state=None,
-                 verbose=False,alternate=5,alternate_mode='equal',feedback=False,optimization_method=None,vacuous_tolerance=0.0,num_quantiles=10,significance_alpha=0.05,min_interval_instances=10):
+                 verbose=False,alternate=5,alternate_mode='equal',feedback=False,optimization_method=None,vacuous_tolerance=0.0,grid_resolution=10,significance_alpha=0.05,min_interval_instances=10):
         """
         A Scikit-Learn compatible implementation of the 'Heuristic Evolutionary Rule Optimization System' (HEROS) Algorithm.
         ..
@@ -57,7 +57,7 @@ class HEROS(BaseEstimator, TransformerMixin):
         :param feedback: TBD
         :param optimization_method: Optional optimizer selection for the rule mutation stage. Use None to disable this step, or one of 'soft_gini_sgd', 'multi_feature_gd', 'multi_iter_gd', 'tree_split', 'local_quantitative_optimization', 'local_quantitative_optimization_v3', 'local_quantitative_optimization_v4', 'local_quantitative_optimization_v5', 'local_quantitative_optimization_v6', or 'interval_search_optimization' (the 'local_quantitative_optimization' methods are experimental; v5, v6 and 'interval_search_optimization' support class outcomes only)
         :param vacuous_tolerance: After optimization, quantitative conditions are dropped (fewest excluded instances first) while the total fraction of training instances they exclude stays <= this value. 0 drops only conditions that exclude nothing. (Must be float from 0 - 1)
-        :param num_quantiles: Number of quantile bins per quantitative feature used by 'interval_search_optimization'; interval bounds are searched over the bin cut points and +/- infinity. An integer is the bin count; a float in (0, 1) is a fraction of the number of training instances, e.g. 0.05 with 1000 instances gives 50 bins (at least 2). (Must be an integer >= 2 or a float in (0, 1))
+        :param grid_resolution: Number of quantile bins per quantitative feature used by 'interval_search_optimization'; interval bounds are searched over the bin cut points and +/- infinity. An integer is the bin count; a float in (0, 1) is a fraction of the number of training instances, e.g. 0.05 with 1000 instances gives 50 bins (at least 2). (Must be an integer >= 2 or a float in (0, 1))
         :param significance_alpha: 'interval_search_optimization' keeps a condition's best interval only if its inside/outside split of the instances matching the rest of the rule is significant at this level (chi-square test, Bonferroni corrected for the number of candidate intervals); otherwise the condition is dropped, and a rule left with no conditions is discarded. 1 disables the test. (Must be float in (0, 1])
         :param min_interval_instances: Minimum number of training instances (matching the rest of the rule) inside a candidate interval for 'interval_search_optimization'. (Must be an integer >= 1)
 
@@ -208,9 +208,9 @@ class HEROS(BaseEstimator, TransformerMixin):
                 raise Exception("'optimization_method' param must be None, 'soft_gini_sgd', 'multi_feature_gd', 'multi_iter_gd', 'tree_split', 'local_quantitative_optimization', 'local_quantitative_optimization_v3', 'local_quantitative_optimization_v4', 'local_quantitative_optimization_v5', 'local_quantitative_optimization_v6', or 'interval_search_optimization'")
             self.optimization_method = normalized_method
         self.vacuous_tolerance = float(vacuous_tolerance)
-        if isinstance(num_quantiles, bool) or not ((isinstance(num_quantiles, int) and num_quantiles >= 2) or (isinstance(num_quantiles, float) and 0 < num_quantiles < 1)):
-            raise Exception("'num_quantiles' param must be an integer >= 2 (bin count) or a float in (0, 1) (fraction of training instances)")
-        self.num_quantiles = num_quantiles
+        if isinstance(grid_resolution, bool) or not ((isinstance(grid_resolution, int) and grid_resolution >= 2) or (isinstance(grid_resolution, float) and 0 < grid_resolution < 1)):
+            raise Exception("'grid_resolution' param must be an integer >= 2 (bin count) or a float in (0, 1) (fraction of training instances)")
+        self.grid_resolution = grid_resolution
         if not 0 < float(significance_alpha) <= 1:
             raise Exception("'significance_alpha' param must be a float in (0, 1]")
         self.significance_alpha = float(significance_alpha)
@@ -1216,7 +1216,7 @@ class HEROS(BaseEstimator, TransformerMixin):
             file.write(f"verbose: {self.verbose}\n")
             file.write(f"optimization_method: {self.optimization_method}\n")
             file.write(f"vacuous_tolerance: {self.vacuous_tolerance}\n")
-            file.write(f"num_quantiles: {self.num_quantiles}" + (f" (resolved to {self.env.lqo_num_bins} bins)" if getattr(getattr(self, 'env', None), 'lqo_num_bins', None) else "") + "\n")
+            file.write(f"grid_resolution: {self.grid_resolution}" + (f" (resolved to {self.env.lqo_num_bins} bins)" if getattr(getattr(self, 'env', None), 'lqo_num_bins', None) else "") + "\n")
             file.write(f"significance_alpha: {self.significance_alpha}\n")
             file.write(f"min_interval_instances: {self.min_interval_instances}\n")
             if self.use_ek:

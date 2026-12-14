@@ -14,7 +14,7 @@ ITERATIONS=50000                                              # HEROS rule-learn
 CV=10                                                         # folds per seed
 SEEDS=20                                                      # seeds per config
 TIME=4:00:00                                                  # Slurm time limit per task (raise for big datasets / more iterations)
-NUM_QUANTILES=0.1                                              # interval_search: quantile bins per feature
+GRID_RESOLUTION=0.1                                           # interval_search: quantile bins per feature
 ALPHA=0.05                                                    # interval_search: significance_alpha (1 disables the test)
 MIN_INSTANCES=10                                              # interval_search: min_interval_instances
 # -------------------------------------------------------------------------------------------------------------------
@@ -32,7 +32,7 @@ JOBS=""
 N_CONFIGS=0
 for CONFIG in $CONFIGS; do
     for TOLERANCE in $TOLERANCES; do
-        JOB=$(CV=$CV ITERATIONS=$ITERATIONS TOLERANCE=$TOLERANCE NUM_QUANTILES=$NUM_QUANTILES ALPHA=$ALPHA MIN_INSTANCES=$MIN_INSTANCES sbatch --parsable --array=0-$((N_TASKS - 1)) -t "$TIME" \
+        JOB=$(CV=$CV ITERATIONS=$ITERATIONS TOLERANCE=$TOLERANCE GRID_RESOLUTION=$GRID_RESOLUTION ALPHA=$ALPHA MIN_INSTANCES=$MIN_INSTANCES sbatch --parsable --array=0-$((N_TASKS - 1)) -t "$TIME" \
               -o "$LOG_DIR/%x_%A_%a.out" -e "$LOG_DIR/%x_%A_%a.err" \
               evaluation/hpc/run_replicates.sh "$CONFIG" "$DATASET" "$RUN_DIR/runs") || exit 1
         echo "$CONFIG (tolerance $TOLERANCE) on $DATASET, $ITERATIONS iterations: job $JOB ($N_TASKS tasks)"

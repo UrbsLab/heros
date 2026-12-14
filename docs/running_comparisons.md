@@ -53,11 +53,11 @@ To add one, put a tab-separated file under `evaluation/datasets/` and add it to 
 | `--cv`, `--fold` | none | Number of folds, and which one to hold out (0 to cv - 1). Use both or neither. |
 | `--out` | none | CSV file for the summary table |
 | `--vacuous_tolerance` | 0 | Drops optimized conditions that exclude at most this fraction of instances (not used by `baseline`) |
-| `--num_quantiles` | 10 | `interval_search`: quantile bins per feature |
+| `--grid_resolution` | 10 | `interval_search`: quantile bins per feature |
 | `--significance_alpha` | 0.05 | `interval_search`: significance level for keeping a condition; 1 turns the test off |
 | `--min_interval_instances` | 10 | `interval_search`: fewest matching instances in an interval |
 
-**Check `num_quantiles` before every run.** `10` means 10 bins, but `0.1` means 10% of the training instances: 45 bins for MUX6 in 10-fold CV, but 1,800 for MUX70. The number of intervals searched grows with the square of the bin count, so large values are slow and use much more memory.
+**Check `grid_resolution` before every run.** `10` means 10 bins, but `0.1` means 10% of the training instances: 45 bins for MUX6 in 10-fold CV, but 1,800 for MUX70. The number of intervals searched grows with the square of the bin count, so large values are slow and use much more memory.
 
 ### Expert knowledge scores
 
@@ -109,14 +109,14 @@ ITERATIONS=50000
 CV=10
 SEEDS=20
 TIME=4:00:00
-NUM_QUANTILES=10
+GRID_RESOLUTION=10
 ALPHA=0.05
 MIN_INSTANCES=10
 ```
 
 - **`RUN_NAME`** must be new each time. The script stops if `results/<RUN_NAME>` already exists.
 - **`TOLERANCES`** runs every config once per value. Use a single value when `baseline` is included, because the baseline ignores it and would just be repeated.
-- **`NUM_QUANTILES`** is `0.1` in the original script, meaning 10% of the training instances. Set it on purpose (see above).
+- **`GRID_RESOLUTION`** is `0.1` in the original script, meaning 10% of the training instances. Set it on purpose (see above).
 - **`TIME`** is the limit per task. Raise it for larger datasets or more iterations. Memory is 4 GB per task, set by `--mem` in `run_replicates.sh`.
 
 **4. Try a small version first.** Use a test `RUN_NAME` with `ITERATIONS=500`, `CV=2` and `SEEDS=1`, and check that it finishes cleanly.
@@ -160,7 +160,7 @@ The summary job still runs. It warns that runs are missing and keeps the individ
 **2. Rerun only those tasks,** with the same settings as the original run. For example, for tasks 12 and 57 of `interval_search`:
 
 ```
-CV=10 ITERATIONS=50000 TOLERANCE=0 NUM_QUANTILES=10 ALPHA=0.05 MIN_INSTANCES=10 \
+CV=10 ITERATIONS=50000 TOLERANCE=0 GRID_RESOLUTION=10 ALPHA=0.05 MIN_INSTANCES=10 \
   sbatch --array=12,57 -t 8:00:00 \
   -o "logs/<RUN_NAME>/%x_%A_%a.out" -e "logs/<RUN_NAME>/%x_%A_%a.err" \
   evaluation/hpc/run_replicates.sh interval_search MUX6_QUANT results/<RUN_NAME>/runs
@@ -186,3 +186,5 @@ python evaluation/summarize_replicates.py results/<RUN_NAME>/runs --out-dir resu
 | `No module named 'src'` or file not found | Run from the repo root. |
 
 Older result files use the label `local_quant_opt_v7`. Rename it to `interval_search` before combining them with new runs.
+
+The `num_quantiles` setting is now `grid_resolution`, including the column name in result files. **Old `submit_*.sh` copies that set `NUM_QUANTILES` will not give an error:** the setting is ignored and the default of 10 bins is used. Copy the current submit script again, or rename the setting to `GRID_RESOLUTION` in both places it appears.
